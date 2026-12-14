@@ -1,0 +1,910 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>VĂN LUYỆN AI 4.0</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+
+body{
+ background:#020308;
+ color:white;
+ font-family:Arial,sans-serif;
+ overflow:hidden;
+}
+
+#video{
+ position:absolute;
+ width:100%;
+ height:100%;
+ object-fit:cover;
+}
+
+#canvas{
+ position:absolute;
+ inset:0;
+ width:100%;
+ height:100%;
+ pointer-events:none;
+}
+
+.header{
+ position:absolute;
+ top:16px;
+ left:17px;
+ z-index:5;
+ pointer-events:none;
+}
+
+.header h1{
+ color:#ffd05a;
+ font-size:23px;
+ text-shadow:0 0 15px #ffad27;
+ letter-spacing:1px;
+}
+
+.header p{
+ color:#ddd;
+ font-size:9px;
+ letter-spacing:3px;
+ margin-top:6px;
+}
+
+.stats{
+ position:absolute;
+ top:17px;
+ right:15px;
+ z-index:5;
+ text-align:right;
+ font-size:10px;
+ color:#ffda72;
+ line-height:19px;
+}
+
+.panel{
+ position:absolute;
+ bottom:15px;
+ left:50%;
+ transform:translateX(-50%);
+ width:94%;
+ max-width:480px;
+ background:rgba(5,8,17,.92);
+ border:1px solid #d49b3e;
+ border-radius:16px;
+ padding:14px 10px;
+ text-align:center;
+ z-index:6;
+ backdrop-filter:blur(15px);
+}
+
+#building{
+ color:#ffd064;
+ font-weight:bold;
+ font-size:17px;
+ margin-bottom:10px;
+}
+
+.buttons{
+ display:flex;
+ justify-content:center;
+ gap:7px;
+ flex-wrap:wrap;
+}
+
+button{
+ color:#ffdb85;
+ background:#15151a;
+ border:1px solid #bd8733;
+ border-radius:9px;
+ padding:11px 13px;
+ font-weight:bold;
+ font-size:12px;
+}
+
+button:active{
+ background:#62431d;
+}
+
+#status{
+ color:#9eeaff;
+ font-size:11px;
+ margin-top:11px;
+}
+
+#start{
+ position:absolute;
+ inset:0;
+ background:#020308;
+ z-index:20;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+}
+
+.startbox{
+ text-align:center;
+ padding:25px;
+}
+
+.startbox h1{
+ font-size:30px;
+ color:#ffce55;
+ text-shadow:0 0 20px orange;
+}
+
+.startbox p{
+ color:#aaa;
+ margin:15px 0 25px;
+ font-size:12px;
+}
+
+.startbox button{
+ padding:16px 30px;
+ font-size:15px;
+}
+
+#loading{
+ color:#aaa;
+ font-size:12px;
+ margin-top:15px;
+}
+</style>
+</head>
+
+<body>
+
+<video id="video" autoplay muted playsinline></video>
+<canvas id="canvas"></canvas>
+
+<div class="header">
+ <h1>VĂN LUYỆN AI</h1>
+ <p>VIETNAM HOLOGRAM 4.0</p>
+</div>
+
+<div class="stats">
+ <div>AI HAND TRACKING</div>
+ <div id="fps">FPS: --</div>
+ <div id="particleCount">PARTICLES: 1800</div>
+</div>
+
+<div class="panel">
+ <div id="building">HOLOGRAM SPHERE</div>
+
+ <div class="buttons">
+  <button onclick="previous()">◀ TRƯỚC</button>
+  <button onclick="next()">TIẾP THEO ▶</button>
+  <button onclick="toggleMode()">ĐỔI HIỆU ỨNG</button>
+ </div>
+
+ <div id="status">ĐANG CHỜ CAMERA</div>
+</div>
+
+<div id="start">
+ <div class="startbox">
+  <h1>VĂN LUYỆN AI</h1>
+  <p>VIETNAM HOLOGRAM 4.0</p>
+  <button onclick="startCamera()">BẮT ĐẦU TRẢI NGHIỆM</button>
+  <div id="loading"></div>
+ </div>
+</div>
+
+<script>
+
+// ===================================
+// 1. SYSTEM
+// ===================================
+
+const video=document.getElementById("video");
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+
+let W=innerWidth;
+let H=innerHeight;
+
+let hand=null;
+let smoothHand=null;
+
+let mode=0;
+let current=0;
+
+let rotation=0;
+let transition=0;
+
+let handAngle=0;
+let gesture="UNKNOWN";
+let lastGesture="UNKNOWN";
+let gestureSince=0;
+
+let lastFrame=performance.now();
+let frameCount=0;
+let fps=0;
+
+const COUNT=1800;
+const TAU=Math.PI*2;
+
+function resize(){
+ W=innerWidth;
+ H=innerHeight;
+
+ canvas.width=W;
+ canvas.height=H;
+
+ canvas.style.width=W+"px";
+ canvas.style.height=H+"px";
+}
+
+window.addEventListener("resize",resize);
+resize();
+
+
+// ===================================
+// 2. PARTICLE GENERATORS
+// ===================================
+
+function addBox(p,w,h,d,n=350){
+ for(let i=0;i<n;i++){
+
+  let face=Math.floor(Math.random()*6);
+
+  let x=(Math.random()-.5)*w;
+  let y=(Math.random()-.5)*h;
+  let z=(Math.random()-.5)*d;
+
+  if(face===0)x=-w/2;
+  if(face===1)x=w/2;
+  if(face===2)y=-h/2;
+  if(face===3)y=h/2;
+  if(face===4)z=-d/2;
+  if(face===5)z=d/2;
+
+  p.push([x,y,z]);
+ }
+}
+
+function addCylinder(p,r,h,n=350){
+ for(let i=0;i<n;i++){
+  let a=Math.random()*TAU;
+  let rr=r*(.75+Math.random()*.25);
+
+  p.push([
+   Math.cos(a)*rr,
+   (Math.random()-.5)*h,
+   Math.sin(a)*rr
+  ]);
+ }
+}
+
+function addRoof(p,w,h,d,n=500){
+ for(let i=0;i<n;i++){
+
+  let x=(Math.random()-.5)*w;
+  let z=(Math.random()-.5)*d;
+
+  let t=Math.max(
+   Math.abs(x)/(w/2),
+   Math.abs(z)/(d/2)
+  );
+
+  p.push([x,h*t,z]);
+ }
+}
+
+function addSphere(p,r,n=500){
+ for(let i=0;i<n;i++){
+
+  let y=Math.random()*2-1;
+  let a=Math.random()*TAU;
+  let rr=Math.sqrt(1-y*y)*r;
+
+  p.push([
+   Math.cos(a)*rr,
+   y*r,
+   Math.sin(a)*rr
+  ]);
+ }
+}
+
+
+// ===================================
+// 3. VIETNAM BUILDINGS
+// ===================================
+
+function pagoda(){
+ let p=[];
+
+ addBox(p,2.5,.25,2.5,250);
+ addBox(p,1.8,1.2,1.8,350);
+ addRoof(p,3.5,.8,3.5);
+ addBox(p,1.3,.3,1.3,250);
+ addRoof(p,2.6,.8,2.6);
+ addCylinder(p,.1,1.2,150);
+
+ return p;
+}
+
+function turtleTower(){
+ let p=[];
+
+ addBox(p,2.8,.3,2.5);
+ addBox(p,2,1.5,1.8);
+ addBox(p,1.5,.3,1.5);
+ addBox(p,1.2,.8,1.2);
+ addRoof(p,2.6,.7,2.3);
+
+ return p;
+}
+
+function landmark(){
+ let p=[];
+
+ addBox(p,1.6,.8,1.5);
+ addBox(p,1.2,2.5,1.2);
+ addBox(p,.9,1.5,.9);
+ addBox(p,.45,.8,.45);
+ addCylinder(p,.04,.7,100);
+
+ return p;
+}
+
+function goldenBridge(){
+ let p=[];
+
+ // Bridge deck
+ addBox(p,5,.15,.7,700);
+
+ // Hand supports
+ for(let x of [-1.6,1.6]){
+
+  addCylinder(p,.4,1.2,350);
+
+  // Fingers
+  for(let i=0;i<5;i++){
+   addCylinder(p,.1,.8,100);
+  }
+ }
+
+ return p;
+}
+
+function hueCitadel(){
+ let p=[];
+
+ addBox(p,4.5,.8,3.5);
+ addBox(p,3.5,1.1,2.5);
+ addRoof(p,4,1,3);
+ addBox(p,1.5,.5,1.3);
+ addRoof(p,2.2,.8,2);
+
+ return p;
+}
+
+function dragonBridge(){
+ let p=[];
+
+ addBox(p,5.5,.15,.7,500);
+
+ for(let i=0;i<40;i++){
+  let x=-2.6+i*.13;
+  let y=Math.sin(i*.3)*.25;
+
+  p.push([x,y,0]);
+  p.push([x,y+.1,.12]);
+  p.push([x,y-.1,-.12]);
+ }
+
+ addBox(p,.8,.8,.8,250);
+
+ return p;
+}
+
+function onePillar(){
+ let p=[];
+
+ addBox(p,2.3,.25,2.3);
+ addCylinder(p,.6,1.5,600);
+ addBox(p,1.5,.25,1.5);
+ addRoof(p,2.7,1.2,2.7);
+
+ return p;
+}
+
+const models=[
+ ["CHÙA MỘT CỘT",pagoda()],
+ ["THÁP RÙA HỒ GƯƠM",turtleTower()],
+ ["LANDMARK 81",landmark()],
+ ["CẦU VÀNG BÀ NÀ",goldenBridge()],
+ ["ĐẠI NỘI HUẾ",hueCitadel()],
+ ["CẦU RỒNG ĐÀ NẴNG",dragonBridge()],
+ ["CHÙA MỘT CỘT 3D",onePillar()]
+];
+
+
+// ===================================
+// 4. PARTICLE SHAPES
+// ===================================
+
+function randomSphere(n){
+ let p=[];
+
+ for(let i=0;i<n;i++){
+  let y=Math.random()*2-1;
+  let a=Math.random()*TAU;
+  let r=Math.sqrt(1-y*y);
+
+  p.push([
+   r*Math.cos(a),
+   y,
+   r*Math.sin(a)
+  ]);
+ }
+
+ return p;
+}
+
+function fitPoints(points,n){
+ let result=[];
+
+ for(let i=0;i<n;i++){
+  result.push([...points[i%points.length]]);
+ }
+
+ return result;
+}
+
+const sphere=fitPoints(randomSphere(COUNT),COUNT);
+
+const buildingPoints=models.map(m=>
+ fitPoints(m[1],COUNT)
+);
+
+let targetPoints=buildingPoints[0];
+
+
+// ===================================
+// 5. MODEL CONTROL
+// ===================================
+
+function updateName(){
+ document.getElementById("building").textContent=
+ mode===0?"HOLOGRAM PARTICLE SPHERE":models[current][0];
+}
+
+function setMode(value){
+ mode=value;
+ transition=0;
+ targetPoints=mode===0?sphere:buildingPoints[current];
+ updateName();
+}
+
+function next(){
+ current=(current+1)%models.length;
+ setMode(1);
+}
+
+function previous(){
+ current=(current-1+models.length)%models.length;
+ setMode(1);
+}
+
+function toggleMode(){
+ setMode(mode===0?1:0);
+}
+
+
+// ===================================
+// 6. CAMERA COORDINATES
+// ===================================
+
+function getHandPoint(p){
+
+ const vw=video.videoWidth||1280;
+ const vh=video.videoHeight||720;
+
+ const scale=Math.max(W/vw,H/vh);
+
+ const rw=vw*scale;
+ const rh=vh*scale;
+
+ const ox=(W-rw)/2;
+ const oy=(H-rh)/2;
+
+ return {
+  x:W-(p.x*rw+ox),
+  y:p.y*rh+oy
+ };
+}
+
+
+// ===================================
+// 7. HAND SKELETON
+// ===================================
+
+const connections=[
+ [0,1],[1,2],[2,3],[3,4],
+ [0,5],[5,6],[6,7],[7,8],
+ [5,9],[9,10],[10,11],[11,12],
+ [9,13],[13,14],[14,15],[15,16],
+ [13,17],[17,18],[18,19],[19,20],
+ [0,17]
+];
+
+function drawHand(lm){
+
+ const pts=lm.map(p=>{
+  const q=getHandPoint(p);
+  return [q.x,q.y];
+ });
+
+ ctx.save();
+
+ ctx.lineWidth=2;
+ ctx.strokeStyle="#ffc338";
+ ctx.shadowColor="#ffb000";
+ ctx.shadowBlur=12;
+
+ connections.forEach(([a,b])=>{
+  ctx.beginPath();
+  ctx.moveTo(...pts[a]);
+  ctx.lineTo(...pts[b]);
+  ctx.stroke();
+ });
+
+ pts.forEach((p,i)=>{
+  ctx.beginPath();
+  ctx.arc(p[0],p[1],i%4===0?4:2.8,0,TAU);
+  ctx.fillStyle="#ffd65a";
+  ctx.fill();
+ });
+
+ ctx.restore();
+}
+
+
+// ===================================
+// 8. GESTURE RECOGNITION
+// ===================================
+
+function detectGesture(lm){
+
+ const wrist=lm[0];
+
+ const fingers=[
+  [8,6],
+  [12,10],
+  [16,14],
+  [20,18]
+ ];
+
+ let extended=0;
+
+ for(const [tip,pip] of fingers){
+
+  const a=Math.hypot(
+   lm[tip].x-wrist.x,
+   lm[tip].y-wrist.y
+  );
+
+  const b=Math.hypot(
+   lm[pip].x-wrist.x,
+   lm[pip].y-wrist.y
+  );
+
+  if(a>b*1.12)extended++;
+ }
+
+ if(extended>=3)return "OPEN";
+ if(extended<=1)return "FIST";
+
+ return "UNKNOWN";
+}
+
+function processGesture(newGesture){
+
+ if(newGesture==="UNKNOWN"){
+  gestureSince=0;
+  return;
+ }
+
+ if(newGesture!==gesture){
+  gesture=newGesture;
+  gestureSince=Date.now();
+  return;
+ }
+
+ if(Date.now()-gestureSince<250)return;
+
+ if(gesture!==lastGesture){
+
+  lastGesture=gesture;
+
+  if(gesture==="OPEN"){
+   setMode(0);
+   document.getElementById("status").textContent=
+    "XÒE TAY - QUẢ CẦU HẠT SÁNG";
+  }
+
+  if(gesture==="FIST"){
+   setMode(1);
+   document.getElementById("status").textContent=
+    "NẮM TAY - KIẾN TẠO CÔNG TRÌNH";
+  }
+ }
+}
+
+
+// ===================================
+// 9. 3D PROJECTION
+// ===================================
+
+function project(p,cx,cy){
+
+ let x=p[0];
+ let y=p[1];
+ let z=p[2];
+
+ let c=Math.cos(rotation);
+ let s=Math.sin(rotation);
+
+ let rx=x*c-z*s;
+ let rz=x*s+z*c;
+
+ let scale=Math.min(W,H)*.15;
+ let depth=5+rz*.13;
+
+ return [
+  cx+rx*scale*5/depth,
+  cy-y*scale*5/depth,
+  depth
+ ];
+}
+
+
+// ===================================
+// 10. HOLOGRAM RENDER
+// ===================================
+
+function drawParticles(){
+
+ transition+=(mode-transition)*.075;
+
+ let cx,cy;
+
+ if(smoothHand){
+
+  let offset=smoothHand.x<W/2?145:-145;
+
+  cx=smoothHand.x+offset;
+  cy=smoothHand.y-25;
+
+ }else{
+
+  cx=W*.72;
+  cy=H*.45;
+ }
+
+ cx=Math.max(100,Math.min(W-100,cx));
+ cy=Math.max(120,Math.min(H-180,cy));
+
+ rotation+=.009;
+
+ const scale=1.0;
+
+ for(let i=0;i<COUNT;i++){
+
+  const a=sphere[i];
+  const b=targetPoints[i];
+
+  let x=a[0]*(1-transition)+b[0]*transition;
+  let y=a[1]*(1-transition)+b[1]*transition;
+  let z=a[2]*(1-transition)+b[2]*transition;
+
+  let wave=Math.sin(rotation*2+i*.06)*.012;
+
+  const pos=project([x+wave,y,z],cx,cy);
+
+  if(pos[0]<0||pos[0]>W||pos[1]<0||pos[1]>H)continue;
+
+  let glow=190+Math.sin(i*.13+rotation*5)*60;
+
+  ctx.beginPath();
+  ctx.arc(pos[0],pos[1],1.15,0,TAU);
+
+  ctx.fillStyle=
+   `rgba(255,${Math.floor(glow)},65,.95)`;
+
+  ctx.fill();
+ }
+
+ // Hologram label
+ ctx.save();
+ ctx.textAlign="center";
+ ctx.font="bold 15px Arial";
+ ctx.fillStyle="#ffd46a";
+ ctx.shadowColor="#ffad24";
+ ctx.shadowBlur=12;
+
+ ctx.fillText(
+  mode===0?"PARTICLE SPHERE":models[current][0],
+  cx,cy+145
+ );
+
+ ctx.restore();
+}
+
+
+// ===================================
+// 11. AMBIENT PARTICLES
+// ===================================
+
+let ambient=[];
+
+for(let i=0;i<60;i++){
+ ambient.push({
+  x:Math.random(),
+  y:Math.random(),
+  speed:Math.random()*.0007+.0002,
+  size:Math.random()*1.5+0.5
+ });
+}
+
+function drawAmbient(){
+
+ ctx.save();
+
+ ambient.forEach(p=>{
+  p.y-=p.speed;
+
+  if(p.y<0)p.y=1;
+
+  ctx.beginPath();
+  ctx.arc(p.x*W,p.y*H,p.size,0,TAU);
+  ctx.fillStyle="rgba(255,194,70,.5)";
+  ctx.fill();
+ });
+
+ ctx.restore();
+}
+
+
+// ===================================
+// 12. MAIN FRAME
+// ===================================
+
+function renderFrame(){
+
+ ctx.clearRect(0,0,W,H);
+
+ drawAmbient();
+ drawParticles();
+
+ frameCount++;
+
+ const now=performance.now();
+
+ if(now-lastFrame>=1000){
+  fps=frameCount;
+  frameCount=0;
+  lastFrame=now;
+
+  document.getElementById("fps").textContent=
+   "FPS: "+fps;
+ }
+
+ requestAnimationFrame(renderFrame);
+}
+
+requestAnimationFrame(renderFrame);
+
+
+// ===================================
+// 13. MEDIAPIPE
+// ===================================
+
+let camera=null;
+let detector=null;
+
+async function startCamera(){
+
+ const loading=document.getElementById("loading");
+
+ loading.textContent="ĐANG KHỞI ĐỘNG CAMERA...";
+
+ try{
+
+  detector=new Hands({
+   locateFile:file=>
+    "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+file
+  });
+
+  detector.setOptions({
+   maxNumHands:1,
+   modelComplexity:0,
+   minDetectionConfidence:.65,
+   minTrackingConfidence:.65
+  });
+
+  detector.onResults(results=>{
+
+   hand=null;
+
+   if(results.multiHandLandmarks &&
+      results.multiHandLandmarks.length){
+
+    const lm=results.multiHandLandmarks[0];
+
+    drawHand(lm);
+
+    const palm=getHandPoint(lm[9]);
+
+    hand=palm;
+
+    if(!smoothHand){
+     smoothHand={...palm};
+    }else{
+     smoothHand.x+=(palm.x-smoothHand.x)*.32;
+     smoothHand.y+=(palm.y-smoothHand.y)*.32;
+    }
+
+    // Wrist orientation
+    const index=getHandPoint(lm[5]);
+    const pinky=getHandPoint(lm[17]);
+
+    handAngle=Math.atan2(
+     pinky.y-index.y,
+     pinky.x-index.x
+    );
+
+    processGesture(detectGesture(lm));
+
+    if(gesture==="UNKNOWN"){
+     document.getElementById("status").textContent=
+      "ĐANG THEO DÕI BÀN TAY";
+    }
+
+   }else{
+
+    smoothHand=null;
+    gesture="UNKNOWN";
+    lastGesture="UNKNOWN";
+    gestureSince=0;
+
+    document.getElementById("status").textContent=
+     "KHÔNG PHÁT HIỆN BÀN TAY";
+   }
+
+  });
+
+  camera=new Camera(video,{
+   onFrame:async()=>{
+    await detector.send({image:video});
+   },
+   width:640,
+   height:480
+  });
+
+  await camera.start();
+
+  document.getElementById("start").style.display="none";
+
+ }catch(error){
+
+  loading.textContent="KHÔNG THỂ MỞ CAMERA. HÃY CẤP QUYỀN CAMERA.";
+
+  console.error(error);
+ }
+}
+
+updateName();
+
+document.getElementById("particleCount").textContent=
+ "PARTICLES: "+COUNT;
+
+</script>
+</body>
+</html>
